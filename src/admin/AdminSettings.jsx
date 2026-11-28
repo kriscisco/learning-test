@@ -8,6 +8,10 @@ export default function AdminSettings({ onBack }) {
   const [passThreshold, setPassThreshold] = useState(85)
   const [questionCounts, setQuestionCounts] = useState([5, 10, 20, 30])
   const [allowAll, setAllowAll] = useState(true)
+  const [periods, setPeriods] = useState(['UTS', 'UAS'])
+  const [activePeriod, setActivePeriod] = useState('UAS')
+  const [allowPeriodSwitch, setAllowPeriodSwitch] = useState(true)
+  const [newPeriodInput, setNewPeriodInput] = useState('')
   const [newCountInput, setNewCountInput] = useState('')
   const [feedback, setFeedback] = useState(null)
   const [pinNotice, setPinNotice] = useState('')
@@ -19,6 +23,9 @@ export default function AdminSettings({ onBack }) {
       setPassThreshold(settings.passThreshold)
       setQuestionCounts(settings.questionCounts)
       setAllowAll(settings.allowAll)
+      setPeriods(settings.periods || ['UTS', 'UAS'])
+      setActivePeriod(settings.activePeriod || 'UAS')
+      setAllowPeriodSwitch(settings.allowPeriodSwitch ?? true)
       setLoading(false)
     }
     load()
@@ -55,6 +62,32 @@ export default function AdminSettings({ onBack }) {
     setFeedback(null)
   }
 
+  const handleAddPeriod = (e) => {
+    e.preventDefault()
+    const clean = newPeriodInput.trim()
+    if (!clean) return
+    if (periods.some((p) => p.toLowerCase() === clean.toLowerCase())) {
+      setFeedback({ type: 'error', message: `Periode "${clean}" sudah ada.` })
+      return
+    }
+    setPeriods([...periods, clean])
+    setNewPeriodInput('')
+    setFeedback(null)
+  }
+
+  const handleRemovePeriod = (periodToRemove) => {
+    if (periods.length <= 1) {
+      setFeedback({ type: 'error', message: 'Minimal harus ada 1 periode soal.' })
+      return
+    }
+    const remaining = periods.filter((p) => p !== periodToRemove)
+    setPeriods(remaining)
+    if (activePeriod === periodToRemove) {
+      setActivePeriod(remaining[remaining.length - 1])
+    }
+    setFeedback(null)
+  }
+
   const handleSave = async (e) => {
     e.preventDefault()
     const thresholdNum = parseInt(passThreshold, 10)
@@ -76,6 +109,9 @@ export default function AdminSettings({ onBack }) {
       passThreshold: thresholdNum,
       questionCounts,
       allowAll,
+      periods,
+      activePeriod,
+      allowPeriodSwitch,
     })
 
     setSaving(false)
@@ -334,6 +370,132 @@ export default function AdminSettings({ onBack }) {
                     style={{ width: '16px', height: '16px', accentColor: '#557b70', cursor: 'pointer' }}
                   />
                   <span>Tampilkan tombol pilihan <strong>"Semua Soal"</strong> kepada siswa</span>
+                </label>
+              </div>
+            </div>
+
+            {/* 3. Pemisah Periode Soal (UTS / UAS) */}
+            <div className="admin-recent-card" style={{ marginTop: '20px' }}>
+              <h2 style={{ margin: '0 0 8px', fontSize: '1.2rem', color: '#26332f' }}>
+                3. Pemisah Periode Soal (UTS / UAS)
+              </h2>
+              <p style={{ margin: '0 0 16px', color: '#7a857f', fontSize: '0.88rem', lineHeight: 1.5 }}>
+                Pisahkan bank soal berdasarkan periode ujian (misal: <strong>UTS</strong> untuk soal periode lalu dan <strong>UAS</strong> untuk soal terbaru) agar soal tidak tercampur saat dikerjakan siswa.
+              </p>
+
+              <div style={{ marginBottom: '16px' }}>
+                <span style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#444d48', marginBottom: '8px' }}>
+                  Daftar Periode Tersedia (Klik untuk jadikan Periode Aktif Default):
+                </span>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  {periods.map((period) => {
+                    const isActivePeriod = activePeriod === period
+                    return (
+                      <span
+                        key={period}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          background: isActivePeriod ? '#557b70' : '#f2eee5',
+                          border: `1px solid ${isActivePeriod ? '#557b70' : '#ddd7ca'}`,
+                          borderRadius: '999px',
+                          padding: '6px 14px',
+                          fontSize: '0.9rem',
+                          fontWeight: 700,
+                          color: isActivePeriod ? '#fff' : '#344541',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setActivePeriod(period)}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            color: 'inherit',
+                            font: 'inherit',
+                            cursor: 'pointer',
+                            padding: 0,
+                          }}
+                          title={`Jadikan ${period} sebagai periode aktif default`}
+                        >
+                          {isActivePeriod ? `✓ ${period} (Aktif)` : period}
+                        </button>
+                        {period !== 'UTS' && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePeriod(period)}
+                            style={{
+                              border: 'none',
+                              background: 'transparent',
+                              color: isActivePeriod ? '#ffd7d7' : '#a84848',
+                              cursor: 'pointer',
+                              fontWeight: 800,
+                              fontSize: '1rem',
+                              lineHeight: 1,
+                              padding: '0 2px',
+                            }}
+                            title={`Hapus periode ${period}`}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </span>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  gap: '10px',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  padding: '14px 0',
+                  borderTop: '1px solid #eef2ed',
+                  borderBottom: '1px solid #eef2ed',
+                  marginBottom: '16px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <label htmlFor="new-period-input" style={{ fontSize: '0.85rem', color: '#444d48', fontWeight: 600 }}>
+                    + Tambah Periode Baru:
+                  </label>
+                  <input
+                    id="new-period-input"
+                    type="text"
+                    placeholder="Contoh: Try Out / UKK"
+                    value={newPeriodInput}
+                    onChange={(e) => setNewPeriodInput(e.target.value)}
+                    style={{
+                      width: '170px',
+                      padding: '7px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid #d0cbc2',
+                      fontSize: '0.9rem',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="admin-back-button"
+                    onClick={handleAddPeriod}
+                    style={{ fontWeight: 700, background: '#557b70', color: '#fff', borderColor: '#557b70' }}
+                  >
+                    + Tambahkan
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.9rem', color: '#303530' }}>
+                  <input
+                    type="checkbox"
+                    checked={allowPeriodSwitch}
+                    onChange={(e) => setAllowPeriodSwitch(e.target.checked)}
+                    style={{ width: '16px', height: '16px', accentColor: '#557b70', cursor: 'pointer' }}
+                  />
+                  <span>Izinkan siswa memilih periode lain (misal: membuka kembali soal <strong>UTS</strong>)</span>
                 </label>
               </div>
             </div>

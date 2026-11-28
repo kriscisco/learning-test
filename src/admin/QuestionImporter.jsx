@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { supabase } from '../supabase'
+import { fetchAppSettings, getLocalSettings } from '../utils/settingsHelper'
 import './QuestionImporter.css'
 
 function QuestionImporter({ onBack }) {
@@ -9,10 +10,19 @@ function QuestionImporter({ onBack }) {
 
   const [subjects, setSubjects] = useState([])
   const [selectedSubject, setSelectedSubject] = useState('')
+  const [periods, setPeriods] = useState(() => getLocalSettings().periods || ['UTS', 'UAS'])
+  const [selectedPeriod, setSelectedPeriod] = useState(() => getLocalSettings().activePeriod || 'UAS')
 
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [result, setResult] = useState(null)
+
+  useEffect(() => {
+    fetchAppSettings().then((settings) => {
+      if (settings.periods?.length > 0) setPeriods(settings.periods)
+      if (settings.activePeriod) setSelectedPeriod(settings.activePeriod)
+    })
+  }, [])
 
   function normalizeText(text) {
     return text
@@ -412,6 +422,7 @@ function QuestionImporter({ onBack }) {
                 question.questionText,
               explanation:
                 question.explanation || null,
+              image_prompt: selectedPeriod,
               difficulty: 'medium',
               is_active: true,
             })
@@ -459,7 +470,7 @@ function QuestionImporter({ onBack }) {
 
       if (importedCount > 0) {
         setSuccess(
-          `${importedCount} soal berhasil dimasukkan ke Question Bank${
+          `${importedCount} soal berhasil dimasukkan ke Question Bank (Periode: ${selectedPeriod})${
             failedCount > 0
               ? `. ${failedCount} soal gagal disimpan.`
               : '.'
@@ -585,6 +596,27 @@ function QuestionImporter({ onBack }) {
               </select>
             </div>
           )}
+
+          <div className="question-subject-select" style={{ marginTop: '14px' }}>
+            <label htmlFor="import-period">
+              Periode / Kategori Soal
+            </label>
+
+            <select
+              id="import-period"
+              value={selectedPeriod}
+              onChange={(event) =>
+                setSelectedPeriod(event.target.value)
+              }
+              disabled={isSaving}
+            >
+              {periods.map((period) => (
+                <option key={period} value={period}>
+                  {period}
+                </option>
+              ))}
+            </select>
+          </div>
 
           <div className="question-result-summary">
             <div className="question-result-item">

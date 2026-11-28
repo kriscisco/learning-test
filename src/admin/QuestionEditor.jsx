@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
+import { fetchAppSettings, getLocalSettings, getQuestionPeriod } from '../utils/settingsHelper'
 import './QuestionEditor.css'
 
 const emptyOptions = [
@@ -31,8 +32,20 @@ function QuestionEditor({ onBack }) {
   const [options, setOptions] = useState(emptyOptions)
   const [isActive, setIsActive] = useState(true)
 
+  const [periods, setPeriods] = useState(() => getLocalSettings().periods || ['UTS', 'UAS'])
+  const [activePeriod, setActivePeriod] = useState(() => getLocalSettings().activePeriod || 'UAS')
+  const [periodFilter, setPeriodFilter] = useState('ALL')
+  const [questionPeriod, setQuestionPeriod] = useState(() => getLocalSettings().activePeriod || 'UAS')
+
   useEffect(() => {
     loadSubjects()
+    fetchAppSettings().then((settings) => {
+      if (settings.periods?.length > 0) setPeriods(settings.periods)
+      if (settings.activePeriod) {
+        setActivePeriod(settings.activePeriod)
+        setQuestionPeriod(settings.activePeriod)
+      }
+    })
   }, [])
 
   useEffect(() => {
@@ -85,6 +98,7 @@ function QuestionEditor({ onBack }) {
         difficulty,
         is_active,
         image_url,
+        image_prompt,
         question_options (
           id,
           option_text,
@@ -114,6 +128,11 @@ function QuestionEditor({ onBack }) {
     setLoadingQuestions(false)
   }
 
+  const filteredQuestions =
+    periodFilter === 'ALL'
+      ? questions
+      : questions.filter((q) => getQuestionPeriod(q) === periodFilter)
+
   function toggleSelectQuestion(questionId) {
     setSelectedQuestionIds((prev) =>
       prev.includes(questionId)
@@ -123,10 +142,10 @@ function QuestionEditor({ onBack }) {
   }
 
   function toggleSelectAll() {
-    if (selectedQuestionIds.length === questions.length) {
+    if (selectedQuestionIds.length === filteredQuestions.length && filteredQuestions.length > 0) {
       setSelectedQuestionIds([])
     } else {
-      setSelectedQuestionIds(questions.map((q) => q.id))
+      setSelectedQuestionIds(filteredQuestions.map((q) => q.id))
     }
   }
 
@@ -192,11 +211,15 @@ function QuestionEditor({ onBack }) {
     setExplanation('')
     setOptions(emptyOptions.map((option) => ({ ...option })))
     setIsActive(true)
+    setQuestionPeriod(activePeriod || 'UAS')
     setError('')
   }
 
   function openAddForm() {
     resetForm()
+    if (periodFilter !== 'ALL') {
+      setQuestionPeriod(periodFilter)
+    }
     setSuccess('')
     setShowForm(true)
   }
@@ -208,6 +231,7 @@ function QuestionEditor({ onBack }) {
     setQuestionText(question.question_text || '')
     setExplanation(question.explanation || '')
     setIsActive(question.is_active ?? true)
+    setQuestionPeriod(getQuestionPeriod(question))
 
     if (question.question_options && question.question_options.length > 0) {
       const sorted = [...question.question_options].sort(
@@ -362,6 +386,7 @@ function QuestionEditor({ onBack }) {
         .update({
           question_text: cleanQuestion,
           explanation: cleanExplanation || null,
+          image_prompt: questionPeriod,
           is_active: isActive,
         })
         .eq('id', editingQuestionId)
@@ -428,6 +453,7 @@ function QuestionEditor({ onBack }) {
             subject_id: selectedSubject,
             question_text: cleanQuestion,
             explanation: cleanExplanation || null,
+            image_prompt: questionPeriod,
             difficulty: 'medium',
             is_active: isActive,
           })
@@ -579,6 +605,34 @@ function QuestionEditor({ onBack }) {
                 </strong>
               </p>
             </div>
+          </div>
+
+          <div className="question-form-group">
+            <label htmlFor="question-period">
+              Periode / Paket Soal
+            </label>
+            <select
+              id="question-period"
+              value={questionPeriod}
+              onChange={(event) => setQuestionPeriod(event.target.value)}
+              disabled={saving}
+              style={{
+                padding: '10px 14px',
+                borderRadius: '10px',
+                border: '1px solid #d5cfc3',
+                background: '#fffdf8',
+                font: 'inherit',
+                fontWeight: 600,
+                color: '#2c3d38',
+                maxWidth: '240px',
+              }}
+            >
+              {periods.map((period) => (
+                <option key={period} value={period}>
+                  {period}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="question-form-group">
@@ -742,8 +796,56 @@ function QuestionEditor({ onBack }) {
               </h3>
 
               <p>
-                {questions.length} soal tersedia
+                {filteredQuestions.length} soal ditampilkan (total {questions.length} soal)
               </p>
+            </div>
+
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setPeriodFilter('ALL')
+                  setSelectedQuestionIds([])
+                }}
+                style={{
+                  border: '1px solid #ccd3ce',
+                  background: periodFilter === 'ALL' ? '#557b70' : '#fffdf8',
+                  color: periodFilter === 'ALL' ? '#fff' : '#496258',
+                  borderRadius: '999px',
+                  padding: '6px 14px',
+                  fontSize: '0.84rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Semua ({questions.length})
+              </button>
+              {periods.map((period) => {
+                const count = questions.filter((q) => getQuestionPeriod(q) === period).length
+                const active = periodFilter === period
+                return (
+                  <button
+                    key={period}
+                    type="button"
+                    onClick={() => {
+                      setPeriodFilter(period)
+                      setSelectedQuestionIds([])
+                    }}
+                    style={{
+                      border: '1px solid #ccd3ce',
+                      background: active ? '#557b70' : '#fffdf8',
+                      color: active ? '#fff' : '#496258',
+                      borderRadius: '999px',
+                      padding: '6px 14px',
+                      fontSize: '0.84rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {period} ({count})
+                  </button>
+                )
+              })}
             </div>
           </div>
 
@@ -751,21 +853,23 @@ function QuestionEditor({ onBack }) {
             <div className="question-loading">
               Memuat soal...
             </div>
-          ) : questions.length === 0 ? (
+          ) : filteredQuestions.length === 0 ? (
             <div className="question-empty">
               <div className="question-empty-icon">📚</div>
 
-              <h3>Belum ada soal</h3>
+              <h3>Belum ada soal {periodFilter !== 'ALL' ? `untuk periode ${periodFilter}` : ''}</h3>
 
               <p>
-                Mata pelajaran ini belum memiliki soal.
+                {periodFilter !== 'ALL'
+                  ? `Mata pelajaran ini belum memiliki soal pada periode ${periodFilter}.`
+                  : 'Mata pelajaran ini belum memiliki soal.'}
               </p>
 
               <button
                 className="question-add-button"
                 onClick={openAddForm}
               >
-                + Tambah Soal Pertama
+                + Tambah Soal {periodFilter !== 'ALL' ? periodFilter : 'Pertama'}
               </button>
             </div>
           ) : (
@@ -775,14 +879,14 @@ function QuestionEditor({ onBack }) {
                   <label className="question-batch-select-all">
                     <input
                       type="checkbox"
-                      checked={questions.length > 0 && selectedQuestionIds.length === questions.length}
+                      checked={filteredQuestions.length > 0 && selectedQuestionIds.length === filteredQuestions.length}
                       onChange={toggleSelectAll}
                       disabled={batchDeleting || saving}
                     />
                     <span>
                       {selectedQuestionIds.length === 0
                         ? 'Pilih Semua'
-                        : `${selectedQuestionIds.length} dari ${questions.length} soal dipilih`}
+                        : `${selectedQuestionIds.length} dari ${filteredQuestions.length} soal dipilih`}
                     </span>
                   </label>
                 </div>
@@ -813,18 +917,19 @@ function QuestionEditor({ onBack }) {
                   <button
                     type="button"
                     className="question-batch-btn question-btn-delete-all"
-                    onClick={() => handleDeleteBatch(questions.map((q) => q.id), true)}
+                    onClick={() => handleDeleteBatch(filteredQuestions.map((q) => q.id), true)}
                     disabled={batchDeleting}
-                    title="Hapus semua soal untuk mata pelajaran ini"
+                    title="Hapus semua soal yang tampil untuk filter ini"
                   >
-                    {batchDeleting ? 'Menghapus...' : '⚠️ Hapus Semua Soal'}
+                    {batchDeleting ? 'Menghapus...' : `⚠️ Hapus Semua ${periodFilter !== 'ALL' ? periodFilter : 'Soal'}`}
                   </button>
                 </div>
               </div>
 
               <div className="question-list">
-                {questions.map((question, index) => {
+                {filteredQuestions.map((question, index) => {
                   const isSelected = selectedQuestionIds.includes(question.id)
+                  const qPeriod = getQuestionPeriod(question)
                   return (
                     <article
                       className={`question-card ${
@@ -840,13 +945,27 @@ function QuestionEditor({ onBack }) {
                               checked={isSelected}
                               onChange={() => toggleSelectQuestion(question.id)}
                               disabled={batchDeleting || saving}
-                              aria-label={`Pilih soal ${questions.length - index}`}
+                              aria-label={`Pilih soal ${filteredQuestions.length - index}`}
                             />
                           </label>
 
                           <div className="question-number">
-                            Soal {questions.length - index}
+                            Soal {filteredQuestions.length - index}
                           </div>
+
+                          <span
+                            style={{
+                              padding: '3px 10px',
+                              borderRadius: '999px',
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              background: qPeriod === 'UTS' ? '#f5ecd9' : '#e3f1ea',
+                              color: qPeriod === 'UTS' ? '#855c24' : '#2d624d',
+                              border: `1px solid ${qPeriod === 'UTS' ? '#e6d3ad' : '#bfe0cf'}`,
+                            }}
+                          >
+                            {qPeriod}
+                          </span>
                         </div>
 
                         <div className="question-card-actions">

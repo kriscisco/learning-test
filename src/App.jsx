@@ -4,7 +4,7 @@ import './App.css'
 
 import AdminAuthModal from './admin/AdminAuthModal'
 import { parseStudentNameAndPin } from './utils/studentHelper'
-import { fetchAppSettings, getLocalSettings } from './utils/settingsHelper'
+import { fetchAppSettings, getLocalSettings, applyPeriodFilter } from './utils/settingsHelper'
 
 const Admin = lazy(() => import('./admin/Admin'))
 
@@ -71,10 +71,16 @@ function App() {
   const [savingResult, setSavingResult] = useState(false)
 
   const [appSettings, setAppSettings] = useState(getLocalSettings)
+  const [selectedPeriod, setSelectedPeriod] = useState(() => getLocalSettings().activePeriod || 'UAS')
 
   useEffect(() => {
     fetchAppSettings().then((settings) => {
       setAppSettings(settings)
+      setSelectedPeriod((prev) => {
+        if (settings.allowPeriodSwitch === false) return settings.activePeriod || 'UAS'
+        if (settings.periods?.includes(prev)) return prev
+        return settings.activePeriod || 'UAS'
+      })
     })
   }, [])
 
@@ -165,14 +171,19 @@ function App() {
     setSelectedSubject(subject)
     setLoadingQuestions(true)
 
-    const { count, error } = await supabase
-      .from('questions')
-      .select('id', {
-        count: 'exact',
-        head: true,
-      })
-      .eq('subject_id', subject.id)
-      .eq('is_active', true)
+    const countQuery = applyPeriodFilter(
+      supabase
+        .from('questions')
+        .select('id', {
+          count: 'exact',
+          head: true,
+        })
+        .eq('subject_id', subject.id)
+        .eq('is_active', true),
+      selectedPeriod
+    )
+
+    const { count, error } = await countQuery
 
     setLoadingQuestions(false)
 
@@ -210,22 +221,27 @@ function App() {
 
     setLoadingQuestions(true)
 
-    const { data, error } = await supabase
-      .from('questions')
-      .select(`
-        id,
-        question_text,
-        explanation,
-        image_url,
-        question_options (
+    const fetchQuery = applyPeriodFilter(
+      supabase
+        .from('questions')
+        .select(`
           id,
-          option_text,
-          is_correct,
-          option_order
-        )
-      `)
-      .eq('subject_id', selectedSubject.id)
-      .eq('is_active', true)
+          question_text,
+          explanation,
+          image_url,
+          question_options (
+            id,
+            option_text,
+            is_correct,
+            option_order
+          )
+        `)
+        .eq('subject_id', selectedSubject.id)
+        .eq('is_active', true),
+      selectedPeriod
+    )
+
+    const { data, error } = await fetchQuery
 
     setLoadingQuestions(false)
 
@@ -505,13 +521,19 @@ function App() {
   }
 
   const handleBackFromAdmin = () => {
-    fetchAppSettings().then(setAppSettings)
+    fetchAppSettings().then((settings) => {
+      setAppSettings(settings)
+      setSelectedPeriod(settings.activePeriod || 'UAS')
+    })
     setShowAdmin(false)
   }
 
   const handleAdminLogout = () => {
     sessionStorage.removeItem('admin_auth')
-    fetchAppSettings().then(setAppSettings)
+    fetchAppSettings().then((settings) => {
+      setAppSettings(settings)
+      setSelectedPeriod(settings.activePeriod || 'UAS')
+    })
     setShowAdmin(false)
   }
 
@@ -661,6 +683,11 @@ function App() {
               <div>
                 <span>Mata pelajaran</span>
                 <strong>{selectedSubject?.name}</strong>
+              </div>
+
+              <div>
+                <span>Periode</span>
+                <strong>{selectedPeriod}</strong>
               </div>
 
               <div>
@@ -1288,7 +1315,7 @@ function App() {
                 </div>
               ) : questionCount === 0 ? (
                 <div className="empty-state">
-                  Belum ada soal untuk mata pelajaran ini.
+                  Belum ada soal untuk mata pelajaran ini pada periode <strong>{selectedPeriod}</strong>.
                   <br />
                   Soal dapat ditambahkan melalui menu Admin.
                 </div>
@@ -1350,6 +1377,11 @@ function App() {
               <div>
                 <span>Mata pelajaran</span>
                 <strong>{selectedSubject?.name}</strong>
+              </div>
+
+              <div>
+                <span>Periode</span>
+                <strong>{selectedPeriod}</strong>
               </div>
 
               <div>
@@ -1459,9 +1491,64 @@ function App() {
             </h1>
 
             <p className="welcome-text">
-              Pilih mata pelajaran yang ingin kamu
+              Pilih periode ujian dan mata pelajaran yang ingin kamu
               gunakan untuk latihan.
             </p>
+
+            <div
+              style={{
+                marginBottom: '22px',
+                padding: '14px 16px',
+                borderRadius: '14px',
+                background: '#f5f1e8',
+                border: '1px solid #e2dccf',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '12px',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#5c7269', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Periode Soal
+                </div>
+                <div style={{ fontSize: '0.86rem', color: '#6b7570', marginTop: '2px' }}>
+                  {appSettings.allowPeriodSwitch !== false
+                    ? 'Pilih periode soal agar UTS dan UAS tidak tercampur.'
+                    : `Sedang aktif untuk periode ${selectedPeriod}.`}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {(appSettings.allowPeriodSwitch !== false
+                  ? (appSettings.periods || ['UTS', 'UAS'])
+                  : [selectedPeriod]
+                ).map((period) => {
+                  const isActive = selectedPeriod === period
+                  return (
+                    <button
+                      key={period}
+                      type="button"
+                      onClick={() => setSelectedPeriod(period)}
+                      style={{
+                        border: `1px solid ${isActive ? '#557b70' : '#ccc6b9'}`,
+                        background: isActive ? '#557b70' : '#fffdf8',
+                        color: isActive ? '#fff' : '#3a4a44',
+                        borderRadius: '999px',
+                        padding: '8px 18px',
+                        fontSize: '0.9rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      {period}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
 
             {loadingSubjects ? (
               <div className="loading-state">

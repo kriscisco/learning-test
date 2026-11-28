@@ -4,24 +4,58 @@ export const DEFAULT_SETTINGS = {
   passThreshold: 85,
   questionCounts: [5, 10, 20, 30],
   allowAll: true,
+  periods: ['UTS', 'UAS'],
+  activePeriod: 'UAS',
+  allowPeriodSwitch: true,
 }
 
 const LOCAL_STORAGE_KEY = 'app_learning_settings'
+
+function normalizeSettings(raw) {
+  const periods =
+    Array.isArray(raw?.periods) && raw.periods.length > 0
+      ? Array.from(new Set(raw.periods.map((p) => String(p).trim()).filter(Boolean)))
+      : DEFAULT_SETTINGS.periods
+
+  const activePeriod =
+    raw?.activePeriod && periods.includes(String(raw.activePeriod).trim())
+      ? String(raw.activePeriod).trim()
+      : periods[periods.length - 1] || DEFAULT_SETTINGS.activePeriod
+
+  return {
+    ...DEFAULT_SETTINGS,
+    ...raw,
+    passThreshold: Number(raw?.passThreshold) || DEFAULT_SETTINGS.passThreshold,
+    questionCounts:
+      Array.isArray(raw?.questionCounts) && raw.questionCounts.length > 0
+        ? Array.from(new Set(raw.questionCounts.map(Number).filter((n) => n > 0))).sort((a, b) => a - b)
+        : DEFAULT_SETTINGS.questionCounts,
+    allowAll: raw?.allowAll ?? true,
+    periods,
+    activePeriod,
+    allowPeriodSwitch: raw?.allowPeriodSwitch ?? true,
+  }
+}
+
+export function getQuestionPeriod(question) {
+  const val = question?.image_prompt ? String(question.image_prompt).trim() : ''
+  return val || 'UTS'
+}
+
+export function applyPeriodFilter(query, period) {
+  const clean = period ? String(period).trim() : ''
+  if (!clean || clean === 'ALL') return query
+  if (clean === 'UTS') {
+    return query.or('image_prompt.is.null,image_prompt.eq.UTS')
+  }
+  return query.eq('image_prompt', clean)
+}
 
 export function getLocalSettings() {
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_KEY)
     if (raw) {
-      const parsed = JSON.parse(raw)
-      return {
-        ...DEFAULT_SETTINGS,
-        ...parsed,
-        passThreshold: Number(parsed.passThreshold) || DEFAULT_SETTINGS.passThreshold,
-        questionCounts:
-          Array.isArray(parsed.questionCounts) && parsed.questionCounts.length > 0
-            ? parsed.questionCounts.map(Number).filter((n) => n > 0).sort((a, b) => a - b)
-            : DEFAULT_SETTINGS.questionCounts,
-      }
+      return normalizeSettings(JSON.parse(raw))
     }
   } catch (err) {
     console.error('Gagal membaca local settings:', err)
@@ -51,14 +85,8 @@ export async function fetchAppSettings() {
       const rawJson = data[0].name.replace(/^__sys_config__:/, '')
       const parsed = JSON.parse(rawJson)
       const settings = {
-        ...DEFAULT_SETTINGS,
-        ...parsed,
+        ...normalizeSettings(parsed),
         id: data[0].id,
-        passThreshold: Number(parsed.passThreshold) || DEFAULT_SETTINGS.passThreshold,
-        questionCounts:
-          Array.isArray(parsed.questionCounts) && parsed.questionCounts.length > 0
-            ? parsed.questionCounts.map(Number).filter((n) => n > 0).sort((a, b) => a - b)
-            : DEFAULT_SETTINGS.questionCounts,
       }
       saveLocalSettings(settings)
       return settings
@@ -70,14 +98,8 @@ export async function fetchAppSettings() {
 }
 
 export async function updateAppSettings(newSettings) {
-  const cleanSettings = {
-    passThreshold: Number(newSettings.passThreshold) || DEFAULT_SETTINGS.passThreshold,
-    questionCounts:
-      Array.isArray(newSettings.questionCounts) && newSettings.questionCounts.length > 0
-        ? Array.from(new Set(newSettings.questionCounts.map(Number).filter((n) => n > 0))).sort((a, b) => a - b)
-        : DEFAULT_SETTINGS.questionCounts,
-    allowAll: newSettings.allowAll ?? true,
-  }
+  const cleanSettings = normalizeSettings(newSettings)
+  delete cleanSettings.id
 
   saveLocalSettings(cleanSettings)
 
